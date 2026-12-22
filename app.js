@@ -33,25 +33,38 @@ function home(){cur='home';
  `<form id="nf" class="card"><label>नया हिसाब</label><div class="row"><input id="nn" placeholder="नाम लिखें" required><button style="flex:0 0 90px">जोड़ें</button></div></form><button class="small" id="st">⚙️ बैकअप / PIN</button>`);
  $('nf').onsubmit=async ev=>{ev.preventDefault();const n=$('nn').value.trim();if(!n)return;S.accs=accs().includes(n)?accs():[...accs(),n];await save();account(n)};
  $('st').onclick=settings}
+/* एक लाइन: पहले रुपये, फिर ब्योरा */
+function line(t){const m=t.trim().match(/^\+?\s*((?:[0-9०-९,.₹]+\s*[-+×xX*÷\/−]\s*)*[0-9०-९,.₹]+)\s*(.*)$/);if(!m)return null;const amt=calc(m[1]),raw=m[1].replace(/[₹\s]/g,'');return amt>0?{amt,why:m[2].trim(),calc:/\d[-+×xX*÷\/−]/.test(raw)?raw:''}:null}
+/* पेस्ट की हुई लाइन: खर्च, मिला, या छोड़ने वाली */
+function smart(t){t=t.replace(/^\s*(?:[•*▪‣–—-]+|\d{1,3}[.)](?=\s))\s*/,'').trim();
+ if(/^(total|टोटल|कुल|जोड़|शेष|बाकी बचा)/i.test(t))return null;
+ const got=/^\+/.test(t)||/ने\s+दिए|ने\s+दिये|ने\s+दिया|से\s+(लिए|लिये|लिया|मिले|मिला)/.test(t),p=line(t);
+ if(p)return{...p,type:got?'mila':''};
+ const m=got&&t.match(/[0-9०-९][0-9०-९,]*/);if(!m)return null;const amt=calc(m[0]);
+ return amt>0?{amt,why:t.replace(m[0],'').replace(/₹/g,'').replace(/\s+/g,' ').trim(),calc:'',type:'mila'}:null}
 async function account(n,e){cur='acc:'+n;const l=live().filter(x=>x.acc===n),s=sum(l);let photos=[...(e?.photos||[])],busy=false,rows='';
- for(const x of [...l].reverse())rows+=`<div class="card" data-id="${esc(x.id)}"><div class="line"><span>${esc(x.why||T[x.type])}</span><b class="${x.type==='mila'?'g':'r'}">${x.type==='mila'?'+':'−'}${rs(x.amt)}</b></div><div class="m">${dm(x.date)}, ${tm(x.at)}${x.calc?' · '+esc(x.calc):''}</div><div class="thumbs">${await thumbs(x.photos)}</div><button class="small" data-a="edit">बदलें</button><button class="small" data-a="del">हटाएँ</button></div>`;
- show(`<button class="small" id="bk0">← वापस</button><h2>${esc(n)} का हिसाब</h2>
- <div class="card"><div class="line"><span>मिला</span><b class="g">${rs(s.mila)}</b></div><div class="line"><span>खर्च</span><b class="r">${rs(s.kharch)}</b></div><div class="line"><b>${s.bal<0?'जेब से लगे':'बचा'}</b><b class="${s.bal<0?'r':'g'}">${rs(Math.abs(s.bal))}</b></div></div>
- <form id="f" class="card"><input id="why" placeholder="क्या लिखना है" value="${esc(e?.why)}">
- <input id="amt" inputmode="decimal" placeholder="रुपये" autocomplete="off" value="${esc(e?(e.calc||(e.rate&&e.qty?e.rate+'×'+e.qty:e.amt)):'')}">
- <div class="row">${['+','−','×','÷'].map(o=>`<button type="button" data-op="${o}">${o}</button>`).join('')}</div><div id="eq" class="m"></div>
- <label>📷 बिल (हो तो)</label><input id="pic" type="file" accept="image/*" multiple><div class="thumbs" id="th"></div>
- ${e?`<label>तारीख</label><input id="date" type="date" value="${e.date}">`:''}
- <div class="row"><button class="main" data-t="kharch">➖ खर्च</button><button class="main" data-t="mila">➕ मिला</button></div></form>
- ${rows}${l.length?'<button id="pd">📄 PDF बनाएँ</button>':''}`);
- $('bk0').onclick=home;if($('pd'))$('pd').onclick=()=>pdf(n);
- const eq=()=>{const v=calc($('amt').value);$('eq').textContent=/[-+×÷*\/−x]/.test($('amt').value)&&v>0?'= '+rs(v):''};$('amt').oninput=eq;eq();
- V.querySelectorAll('[data-op]').forEach(b=>b.onclick=()=>{$('amt').value+=b.dataset.op;$('amt').focus();eq()});
+ for(const x of l)rows+=`<div class="ln" data-id="${esc(x.id)}"><button data-a="edit"><b class="${x.type==='mila'?'g':''}">${x.type==='mila'?'+':''}${esc(x.calc||R(x.amt))}</b><span>${esc(x.why||(x.type==='mila'?'पैसा मिला':''))}<small>${dm(x.date)}${x.calc?' · = '+rs(x.amt):''}${x.photos.length?' · 📷':''}</small></span></button></div>`;
+ show(`<button class="small" id="bk0">← वापस</button><h2>📒 ${esc(n)} का हिसाब</h2>
+ <div class="card line"><b>पैसा मिला</b><b class="g">${rs(s.mila)}</b></div><div class="pad">${rows||'<p class="m" style="padding:10px">अभी कुछ नहीं लिखा।</p>'}</div>
+ <div class="card"><div class="line"><span>कुल खर्च</span><b class="r">${rs(s.kharch)}</b></div><div class="line"><b>${s.bal<0?'जेब से लगे':'शेष बचा'}</b><b class="${s.bal<0?'r':'g'}">${rs(Math.abs(s.bal))}</b></div></div>
+ <form id="f" class="card"><label>${e?'यह लाइन बदलें':'✏️ लिखें, या नोटपैड से कॉपी करके पेस्ट करें'}</label><textarea id="tx" rows="${e?2:3}" placeholder="30 कचोड़ी">${e?esc((e.calc||e.amt)+' '+e.why):''}</textarea>
+ <div class="row"><button class="main" data-t="kharch">खर्च लिखो</button><button data-t="mila">➕ पैसा मिला</button></div>
+ <label>📷 बिल की फ़ोटो (हो तो)</label><input id="pic" type="file" accept="image/*" multiple><div class="thumbs" id="th"></div></form>
+ ${e?`<div data-id="${esc(e.id)}"><button data-a="del">🗑️ यह लाइन हटाओ</button></div><button id="no">रहने दें</button>`:''}${l.length?'<button id="pd">📄 PDF बनाएँ</button>':''}`);
+ if(e)$('f').scrollIntoView();else if(l.length>6)$('f').scrollIntoView({block:'center'});
+ $('bk0').onclick=home;if($('pd'))$('pd').onclick=()=>pdf(n);if($('no'))$('no').onclick=()=>account(n);
  const draw=async()=>{$('th').innerHTML=await thumbs(photos);$('th').querySelectorAll('img').forEach((im,i)=>im.onclick=()=>{if(confirm('यह फ़ोटो हटानी है?')){photos.splice(i,1);draw()}})};draw();
  $('pic').onchange=async ev=>{busy=true;for(const f of ev.target.files){try{const b=await createImageBitmap(f),k=Math.min(1,1280/Math.max(b.width,b.height)),c=document.createElement('canvas');c.width=b.width*k;c.height=b.height*k;c.getContext('2d').drawImage(b,0,0,c.width,c.height);const id=uid();await put('photos',id,c.toDataURL('image/jpeg',.7));photos.push(id)}catch(x){alert('फ़ोटो नहीं जुड़ी।')}}ev.target.value='';await draw();busy=false};
- $('f').onsubmit=async ev=>{ev.preventDefault();if(busy)return alert('फ़ोटो जुड़ रही है, फिर दबाएँ।');const raw=$('amt').value.trim(),amt=calc(raw);if(!(amt>0))return alert('रुपये सही लिखें।');busy=true;
-  const x={id:e?.id||uid(),at:e?.at||Date.now(),date:$('date')?.value||e?.date||day(Date.now()),acc:n,type:ev.submitter.dataset.t,amt,why:$('why').value.trim(),calc:/[-+×÷*\/−x]/.test(raw)?raw:'',photos,log:e?.log||[]};
-  if(e){const i=S.items.findIndex(y=>y.id===e.id);x.log=[...(e.log||[]),{when:Date.now(),amt:e.amt,why:e.why}];S.items[i]=x}else S.items.push(x);
+ $('f').onsubmit=async ev=>{ev.preventDefault();if(busy)return alert('फ़ोटो जुड़ रही है, फिर दबाएँ।');
+  const texts=$('tx').value.split('\n').map(t=>t.trim()).filter(Boolean);
+  if(!texts.length)return alert('पहले लाइन लिखें, जैसे: 30 कचोड़ी');
+  const btn=ev.submitter.dataset.t,all=texts.map(smart),list=all.filter(Boolean).map(p=>({...p,type:btn==='mila'&&texts.length===1?'mila':p.type||btn})),skip=texts.filter((t,k)=>!all[k]);
+  if(!list.length)return alert('लाइन में पहले रुपये लिखें, जैसे: 30 कचोड़ी');
+  if(e&&texts.length>1)return alert('बदलते समय एक ही लाइन रखें।');
+  if(texts.length>1){const k=sum(list);if(!confirm('खर्च: '+list.filter(x=>x.type!=='mila').length+' लाइन = '+rs(k.kharch)+'\nपैसा मिला: '+rs(k.mila)+(skip.length?'\n\nये लाइन नहीं जुड़ेंगी:\n'+skip.join('\n'):'')+'\n\nजोड़ दूँ?'))return}
+  busy=true;const now=Date.now();
+  list.forEach((p,k)=>{const x={id:e?.id||uid(),at:e?.at||now+k,date:e?.date||day(now),acc:n,type:p.type,amt:p.amt,why:p.why,calc:p.calc,photos:k===0?photos:[],log:e?.log||[]};
+   if(e){x.log=[...(e.log||[]),{when:now,amt:e.amt,why:e.why}];S.items[S.items.findIndex(y=>y.id===e.id)]=x}else S.items.push(x)});
   await save();account(n)}}
 async function pdf(n){const l=live().filter(e=>e.acc===n),s=sum(l);let pics='';
  const rows=l.map((e,i)=>`<tr><td>${i+1}</td><td>${dm(e.date)}</td><td>${esc(e.why||'—')}${e.calc?'<br><small>'+esc(e.calc)+'</small>':''}${e.log?.length?'<br><small>बदली गई</small>':''}</td><td>${e.type==='mila'?rs(e.amt):''}</td><td>${e.type==='mila'?'':rs(e.amt)}</td></tr>`).join('');
@@ -71,7 +84,7 @@ function settings(){cur='set';show(`<button class="small" id="bk0">← वाप
    const n=merge(d.items||old(d.entries));S.accs=[...new Set([...accs(),...(d.accs||[]).map(String)])];await save();alert(n+' एंट्री वापस आईं।');settings()}catch(x){alert('यह बैकअप फ़ाइल सही नहीं है।')}};
  $('sp').onclick=async()=>{const p=$('np').value;if(!/^\d{4,6}$/.test(p))return alert('4 से 6 अंक लिखें।');S.pin=await hash(p);await save();alert('PIN लग गया।');settings()};
  if($('rp'))$('rp').onclick=async()=>{S.pin='';await save();settings()}}
-document.querySelector('nav').remove();document.body.style.paddingBottom='20px';
+document.querySelector('nav').remove();document.head.insertAdjacentHTML('beforeend','<style>.pad{margin-bottom:10px;background:#fffdf5;border-radius:12px;border:1px solid #ded9cd;overflow:hidden}.ln button{display:flex;gap:10px;text-align:left;margin:0;border:0;border-bottom:1px solid #cfd9e6;border-radius:0;background:none;font-weight:400;padding:8px 12px}.ln b{min-width:80px}.ln span{flex:1;overflow-wrap:anywhere}.ln small{display:block;color:#66716b;font-size:12px}textarea{font:inherit;width:100%;padding:12px;border-radius:10px;border:1px solid #ccc6b8;margin-bottom:8px}</style>');document.body.style.paddingBottom='20px';
 document.addEventListener('click',async ev=>{const t=ev.target.closest('button');if(!t||!DB)return;
  if(t.dataset.open!==undefined)return account(t.dataset.open);
  const a=t.dataset.a;if(!a)return;const e=S.items.find(x=>x.id===t.closest('[data-id]').dataset.id);
